@@ -38,6 +38,29 @@ services:
     depends_on:
       api:
         condition: service_healthy
+      alertmanager:
+        condition: service_started
+    restart: unless-stopped
+
+  alertmanager:
+    image: prom/alertmanager:v0.28.1
+    command:
+      - --config.file=/etc/alertmanager/alertmanager.yml
+      - --storage.path=/alertmanager
+    volumes:
+      - ./monitoring/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+      - alertmanager-data:/alertmanager
+    depends_on:
+      alert-receiver:
+        condition: service_started
+    restart: unless-stopped
+
+  alert-receiver:
+    build:
+      context: .
+      dockerfile: Dockerfile.alert-receiver
+    volumes:
+      - alert-receiver-data:/var/log/velov-alerts
     restart: unless-stopped
 
   grafana:
@@ -81,3 +104,5 @@ services:
 volumes:
   promdata:
   grafanadata:
+  alertmanager-data:
+  alert-receiver-data:

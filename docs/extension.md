@@ -144,6 +144,18 @@ La même semaine a été rejouée sur la VM `192.168.1.237` via HTTPS, avec 3 36
 la persistance et confirme la dérive de `temperature`. Elle reste une simulation décalée, pas
 une validation indépendante du holdout.
 
+### TP6 Should/Stretch complétés
+
+- Grafana est derrière Nginx sous `/grafana/`; les ports 3000 et 9090 restent limités à la VM.
+- Prometheus transmet les alertes à Alertmanager, qui appelle un récepteur interne. Les
+  notifications sont conservées dans `alerts.jsonl` pour preuve.
+- L'audit de supervision est dans `docs/audit-supervision.md`; six défauts et leurs corrections
+  sont documentés.
+- `velov.monitor` compare la dernière semaine de prédictions à la semaine précédente du holdout,
+  écrit le rapport Evidently et retourne le code 1 si la MAE modèle dépasse la persistance.
+- `scripts/run_monitor.sh` est planifié chaque jour par cron; sa sortie et son code sont conservés
+  dans `/home/groupe1/velov-monitor.log`.
+
 ```powershell
 docker compose -f compose.yaml -f compose.monitoring.yaml --profile tools run --build --rm replay
 docker run --rm --entrypoint promtool -v "${PWD}\monitoring:/etc/prometheus:ro" prom/prometheus:v3.13.5 check config /etc/prometheus/prometheus.yml
