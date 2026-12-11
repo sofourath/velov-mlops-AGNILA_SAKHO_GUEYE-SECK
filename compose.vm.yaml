@@ -69,8 +69,12 @@ services:
     environment:
       DATABASE_URL: postgresql://velov:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD manquant, voir .env}@db:5432/velov
       API_BASE_URL: http://api:8000
+      MLFLOW_TRACKING_URI: http://mlflow:5000
     volumes:
       - ./data/velov_history.csv:/app/data/velov_history.csv:ro
+      - ./models:/app/models:ro
+      - ./scripts:/app/scripts:ro
+      - ./export:/app/export
       - ./reports:/app/reports
     depends_on:
       db:

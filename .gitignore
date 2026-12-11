@@ -12,6 +12,8 @@ data/*
 !data/.gitkeep
 models/*
 !models/.gitkeep
+export/
+deploy/env.sh
 mlflow.db
 mlruns/
 
