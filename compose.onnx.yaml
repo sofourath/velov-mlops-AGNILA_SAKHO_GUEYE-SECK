@@ -1,0 +1,12 @@
+services:
+  api:
+    build:
+      context: .
+      args:
+        INSTALL_ONNX_RUNTIME: "true"
+    environment:
+      MODEL_BACKEND: onnx
+      ONNX_MODEL_PATH: /app/onnx/model.onnx
+      ONNX_METADATA_PATH: /app/onnx/metadata.json
+    volumes:
+      - ./benchmarks/tp5-stretch/artifacts:/app/onnx:ro

@@ -1,0 +1,53 @@
+rule_files:
+  - alerts.yml
+
+evaluation_interval: 1m
+
+tests:
+  - interval: 1m
+    input_series:
+      - series: 'up{job="velov-api"}'
+        values: "1 1 1 1 1 0 0 0 0 0 0"
+      - series: 'http_requests_total{handler="/v1/predict",method="POST",status="2xx"}'
+        values: "0+100x10"
+      - series: 'http_requests_total{handler="/v1/predict",method="POST",status="5xx"}'
+        values: "0+50x10"
+      - series: 'http_request_duration_seconds_bucket{handler="/v1/predict",method="POST",le="0.2"}'
+        values: "0 0 0 0 0 0 0 0 0 0 0"
+      - series: 'http_request_duration_seconds_bucket{handler="/v1/predict",method="POST",le="0.3"}'
+        values: "0+110x10"
+      - series: 'http_request_duration_seconds_bucket{handler="/v1/predict",method="POST",le="+Inf"}'
+        values: "0+110x10"
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: VeloVApiDown
+        exp_alerts: []
+      - eval_time: 10m
+        alertname: VeloVApiDown
+        exp_alerts:
+          - exp_labels:
+              job: velov-api
+              severity: critical
+            exp_annotations:
+              summary: "L'API Vélo'v n'est plus joignable par Prometheus"
+      - eval_time: 10m
+        alertname: VeloVPredictionErrorRateHigh
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: "Plus de 1 % de réponses HTTP 5xx sur les prédictions"
+      - eval_time: 10m
+        alertname: VeloVErrorBudgetBurnHigh
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+            exp_annotations:
+              summary: "Le budget d'erreurs Vélo'v brûle à plus de 14,4x le SLO"
+      - eval_time: 10m
+        alertname: VeloVPredictionLatencyHigh
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: "Le p95 des prédictions dépasse 200 ms"

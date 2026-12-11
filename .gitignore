@@ -3,12 +3,13 @@ __pycache__/
 *.pyc
 .pytest_cache/
 .ruff_cache/
-*.egg-info/
+/dbt/target/
+/dbt/dbt_packages/
+/dbt/logs/
 
 # Données et artefacts : jamais dans git (régénérables, volumineux, parfois sensibles)
 data/*
 !data/.gitkeep
-!data/fixtures/
 models/*
 !models/.gitkeep
 mlflow.db
@@ -16,12 +17,11 @@ mlruns/
 
 # Secrets
 .env
+*.crt
+*.key
+/benchmarks/tp5a/artifacts/
+/benchmarks/tp5a/results.json
+/benchmarks/tp5-stretch/artifacts/
 
-# dbt (S3)
-velov_dbt/target/
-velov_dbt/logs/
-velov_dbt/dbt_packages/
-
-# Exploitation (S6) : la clé TLS ne quitte jamais la VM ; les rapports Evidently se régénèrent
-certs/
-reports/
+*.egg-info/
+dbt/logs/

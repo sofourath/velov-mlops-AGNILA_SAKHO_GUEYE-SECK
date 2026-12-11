@@ -25,3 +25,15 @@ Le journal MLflow utilise skops (format par défaut des modèles sklearn dans ML
 - L'empreinte détecte une modification de l'artefact, pas un artefact malveillant produit en amont :
   la chaîne d'entraînement elle-même doit être de confiance.
 - À réévaluer en S5 (optimisation : ONNX Runtime).
+
+## Réévaluation TP5 Stretch
+
+L'export du pipeline scikit-learn v0 en ONNX a été vérifié sur les 6 720 lignes du holdout :
+MAE 1.339449 contre 1.339449, erreur absolue maximale de prédiction `5.68e-6`, artefact
+453 870 octets contre 737 121 pour joblib. Sur un batch de holdout, la médiane mesurée est
+16.59 ms avec ONNX Runtime contre 57.83 ms avec scikit-learn.
+
+La décision par défaut reste joblib. ONNX est proposé par un override Compose explicite; son
+hash, son bundle source et ses features sont vérifiés au démarrage. Le rollback consiste à
+recréer l'API sans `compose.onnx.yaml`. Ces mesures locales ne suffisent pas à promouvoir ONNX
+pour la VM.

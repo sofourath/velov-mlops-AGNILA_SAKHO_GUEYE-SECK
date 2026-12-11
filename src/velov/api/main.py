@@ -24,15 +24,19 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 import time
 from contextlib import asynccontextmanager
 from datetime import timedelta
 from pathlib import Path
+from urllib.parse import urlparse
 
 import joblib
 import numpy as np
 import pandas as pd
 from fastapi import FastAPI, HTTPException, Request
+from prometheus_client import Gauge
+from prometheus_fastapi_instrumentator import Instrumentator
 
 from velov.api import storage
 from velov.api.schemas import (
@@ -48,7 +52,12 @@ logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO"), format="%(asctime)s %(
 logger = logging.getLogger("velov.api")
 
 # État du service, rempli au démarrage.
-STATE: dict = {"model": None, "metadata": None, "engine": None}
+STATE: dict = {"model": None, "metadata": None, "engine": None, "backend": "sklearn"}
+MODEL_VERSION_INFO = Gauge(
+    "velov_model_info",
+    "Loaded Vélo'v model version",
+    ["model_version"],
+)
 
 
 def load_model(model_dir: Path) -> tuple[object, dict]:
@@ -57,6 +66,11 @@ def load_model(model_dir: Path) -> tuple[object, dict]:
     joblib/pickle exécute du code au chargement : on ne charge qu'un artefact dont
     l'empreinte correspond à celle enregistrée à l'entraînement.
     """
+    model_uri = os.getenv("MODEL_URI")
+    if model_uri:
+        metadata = _load_model_uri_metadata(model_uri)
+        return _load_sklearn_model(model_uri), metadata
+
     metadata_path = model_dir / METADATA_FILENAME
     if not metadata_path.exists():
         raise FileNotFoundError(f"{metadata_path} introuvable")
@@ -68,15 +82,59 @@ def load_model(model_dir: Path) -> tuple[object, dict]:
     return joblib.load(model_path), metadata
 
 
-def load_engine(model_dir: Path) -> tuple[object, dict]:
+def _load_sklearn_model(model_uri: str) -> object:
+    from mlflow.sklearn import load_model
+
+    return load_model(model_uri)
+
+
+def _load_model_uri_metadata(model_uri: str) -> dict:
+    if model_uri.startswith("s3://"):
+        parsed_uri = urlparse(model_uri)
+        version_segment = parsed_uri.path.rstrip("/").rsplit("/", 1)[-1]
+        if not parsed_uri.netloc or not re.fullmatch(r"v[1-9]\d*", version_segment):
+            raise ValueError("MODEL_URI S3 doit finir par un préfixe versionné vN")
+        import boto3
+
+        key = f"{parsed_uri.path.strip('/')}/metadata.json"
+        response = boto3.client("s3").get_object(Bucket=parsed_uri.netloc, Key=key)
+        metadata = json.loads(response["Body"].read().decode("utf-8"))
+        if metadata.get("model_version") != version_segment[1:]:
+            raise RuntimeError("La version des métadonnées ne correspond pas au préfixe S3")
+    else:
+        metadata_path = Path(model_uri) / METADATA_FILENAME
+        if not metadata_path.is_file():
+            raise FileNotFoundError(f"{metadata_path} introuvable")
+        metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
+
+    if metadata.get("features") != FEATURES:
+        raise RuntimeError("Les features du modèle distant ne correspondent pas au contrat de l'API")
+    data_path = (
+        metadata.get("data_path")
+        or metadata.get("data", {}).get("path")
+        or os.getenv("MODEL_DATA_PATH")
+    )
+    if not metadata.get("model_version") or not data_path:
+        raise RuntimeError("Les métadonnées du modèle distant doivent déclarer version et data_path")
+    metadata["data_path"] = data_path
+    metadata.setdefault("data_sha256", metadata.get("data", {}).get("sha256"))
+    return metadata
+
+
+def load_engine(model_dir: Path) -> tuple[object, dict, str]:
     """Charge le moteur choisi par MODEL_FORMAT : joblib (défaut) ou onnx (S5).
 
     Les deux exposent predict(DataFrame). Pour ONNX, l'empreinte du fichier .onnx est vérifiée
     comme celle du joblib ; l'export (velov.export_onnx) l'a écrite dans metadata.json.
     """
     fmt = os.getenv("MODEL_FORMAT", "joblib")
-    if fmt == "joblib":
+    if os.getenv("MODEL_URI"):
         model, metadata = load_model(model_dir)
+        fmt = "s3"
+        backend = "sklearn"
+    elif fmt == "joblib":
+        model, metadata = load_model(model_dir)
+        backend = "sklearn"
     elif fmt == "onnx":
         metadata = json.loads((model_dir / METADATA_FILENAME).read_text(encoding="utf-8"))
         if "onnx" not in metadata:
@@ -87,16 +145,19 @@ def load_engine(model_dir: Path) -> tuple[object, dict]:
         from velov.export_onnx import OnnxPredictor  # onnxruntime n'est importé que si on le sert
 
         model = OnnxPredictor(onnx_path)
+        backend = "onnx"
     else:
         raise ValueError(f"MODEL_FORMAT inconnu : {fmt!r} (joblib ou onnx)")
-    return model, {**metadata, "served_format": fmt}
+    return model, {**metadata, "served_format": fmt}, backend
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     model_dir = Path(os.getenv("MODEL_DIR", "models"))
+    MODEL_VERSION_INFO.clear()
     try:
-        STATE["model"], STATE["metadata"] = load_engine(model_dir)
+        STATE["model"], STATE["metadata"], STATE["backend"] = load_engine(model_dir)
+        MODEL_VERSION_INFO.labels(model_version=STATE["metadata"]["model_version"]).set(1)
         logger.info(
             "Modèle %s chargé depuis %s (%s)",
             STATE["metadata"]["model_version"],
@@ -115,7 +176,8 @@ async def lifespan(app: FastAPI):
         except Exception:
             logger.exception("Base de données indisponible : journalisation désactivée")
     yield
-    STATE.update(model=None, metadata=None, engine=None)
+    STATE.update(model=None, metadata=None, engine=None, backend="sklearn")
+    MODEL_VERSION_INFO.clear()
 
 
 app = FastAPI(
@@ -124,6 +186,7 @@ app = FastAPI(
     description="Prédit le nombre de vélos disponibles dans 1 h, par station.",
     lifespan=lifespan,
 )
+Instrumentator().instrument(app).expose(app, endpoint="/metrics", include_in_schema=False)
 
 
 @app.middleware("http")
@@ -143,14 +206,33 @@ def health() -> dict:
 def ready() -> dict:
     if STATE["model"] is None:
         raise HTTPException(status_code=503, detail="Modèle non chargé")
-    return {"status": "ready", "model_version": STATE["metadata"]["model_version"]}
+    return {
+        "status": "ready",
+        "model_version": STATE["metadata"]["model_version"],
+        "backend": STATE["backend"],
+    }
 
 
 @app.get("/v1/model", tags=["model"])
 def model_info() -> dict:
     if STATE["metadata"] is None:
         raise HTTPException(status_code=503, detail="Modèle non chargé")
-    return STATE["metadata"]
+    metadata = STATE["metadata"]
+    data_path = (
+        metadata.get("data_path")
+        or metadata.get("data", {}).get("path")
+        or os.getenv("MODEL_DATA_PATH")
+    )
+    if not data_path:
+        raise HTTPException(status_code=503, detail="Métadonnées de données du modèle absentes")
+    return {
+        **metadata,
+        "data": {
+            "path": data_path,
+            "sha256": metadata.get("data_sha256") or metadata.get("data", {}).get("sha256"),
+        },
+        "backend": STATE["backend"],
+    }
 
 
 def _predict(items: list[PredictionRequest]) -> list[PredictionResponse]:

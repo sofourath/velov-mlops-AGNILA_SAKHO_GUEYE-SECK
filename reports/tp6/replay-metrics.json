@@ -1,0 +1,19 @@
+{
+  "source": "data/velov_history.csv",
+  "model_version": "0.1.0",
+  "model_data_path": "data/velov_history.csv",
+  "evaluation": "historique TP5 rejoué via l'API; données de vérité inchangées",
+  "days": 7,
+  "rows": 3360,
+  "source_start": "2026-08-22T21:00:00+00:00",
+  "source_end": "2026-08-29T20:00:00+00:00",
+  "replay_start": "2026-12-03T16:00:00+00:00",
+  "replay_end": "2026-12-10T15:00:00+00:00",
+  "mae_model": 2.1119299048441693,
+  "mae_persistence": 1.8142857142857143,
+  "drifted_columns": 1,
+  "drift_share": 0.1,
+  "drifted_features": [
+    "temperature"
+  ]
+}

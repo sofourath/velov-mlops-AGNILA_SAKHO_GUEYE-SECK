@@ -1,44 +1,40 @@
-# Stack locale : API + PostgreSQL (journalisation des prédictions).
-# Prérequis : un fichier .env (copier .env.example) et un modèle entraîné dans models/.
-# Lancement : docker compose up --build -d
-# Arrêt     : docker compose down        (ajouter -v pour supprimer aussi les données)
-
 services:
   api:
-    build:
-      context: .
-      args:
-        PYTHON_IMAGE: ${PYTHON_IMAGE:-python:3.12-slim}
-    image: velov-api:${TAG:-dev}
+    build: .
     ports:
       - "8000:8000"
+
     environment:
       MODEL_DIR: /app/models
-      LOG_LEVEL: INFO
-      DATABASE_URL: postgresql+psycopg://velov:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD manquant, voir .env.example}@db:5432/velov
+      DATABASE_URL: >-
+        postgresql+psycopg://velov:${POSTGRES_PASSWORD:?}@db:5432/velov
+
+    volumes:
+      - ./models:/app/models:ro
+
     depends_on:
       db:
-        condition: service_healthy  # attendre que Postgres accepte les connexions
-    # Redémarre après un arrêt du process (crash), pas quand le healthcheck passe à unhealthy.
-    restart: unless-stopped
+        condition: service_healthy
 
   db:
-    # postgres:17 : à partir de la 18, le répertoire de données attendu change
-    # (/var/lib/postgresql), le volume ci-dessous devrait alors être adapté.
     image: postgres:17-alpine
+
     environment:
       POSTGRES_USER: velov
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD manquant, voir .env.example}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
       POSTGRES_DB: velov
+      POSTGRES_READONLY_PASSWORD: ${POSTGRES_READONLY_PASSWORD:?POSTGRES_READONLY_PASSWORD manquant, voir .env.example}
+
     volumes:
       - pgdata:/var/lib/postgresql/data
-    # Aucun port publié : la base n'est joignable que depuis le réseau du compose.
+      - ./monitoring/postgres/readonly-user.sh:/docker-entrypoint-initdb.d/10-readonly-user.sh:ro
+
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U velov -d velov"]
       interval: 5s
-      timeout: 3s
-      retries: 10
-    restart: unless-stopped
+      timeout: 5s
+      retries: 5
+
 
 volumes:
   pgdata:

@@ -1,0 +1,43 @@
+{
+  "model_id": "distilbert/distilbert-base-uncased-finetuned-sst-2-english",
+  "model_revision": "714eb0fa89d2f80546fda750413ed43d93601a13",
+  "model_weights_sha256": "7c3919835e442510166d267fe7cbe847e0c51cd26d9ba07b89a57b952b49b8aa",
+  "dataset_id": "nyu-mll/glue",
+  "dataset_revision": "bcdcba79d07bc864c1c254ccfcedcce55bcc9a8c",
+  "dataset_split": "sst2 validation",
+  "examples": 872,
+  "accuracy_batch_size": 16,
+  "latency_batch_size": 1,
+  "max_tokens": 128,
+  "threads": 1,
+  "runtime": {
+    "torch": "2.9.0+cpu",
+    "python": "3.13.14",
+    "platform": "Windows-11-10.0.26300-SP0"
+  },
+  "fp32": {
+    "accuracy": 0.9105504587155964,
+    "accuracy_batch_size": 16,
+    "latency_input_tokens": 128,
+    "latency_repeats": 30,
+    "p50_ms_tokenize_and_infer": 336.13809999951627,
+    "p95_ms_tokenize_and_infer": 383.39365999636357,
+    "mean_ms_tokenize_and_infer": 347.03951000071055,
+    "examples_per_second": 2.881516286136851,
+    "state_dict_size_bytes": 267859887
+  },
+  "torch_ao_int8": {
+    "accuracy": 0.8979357798165137,
+    "accuracy_batch_size": 16,
+    "latency_input_tokens": 128,
+    "latency_repeats": 30,
+    "p50_ms_tokenize_and_infer": 262.10165000520647,
+    "p95_ms_tokenize_and_infer": 274.27706999660586,
+    "mean_ms_tokenize_and_infer": 263.0339933326468,
+    "examples_per_second": 3.8017899790440652,
+    "state_dict_size_bytes": 138714199
+  },
+  "fp32_torch_ao_agreement": 0.9644495412844036,
+  "quality_delta_torch_ao_minus_fp32": -0.012614678899082632,
+  "measured_at_utc": "2026-12-10T15:20:06+00:00"
+}

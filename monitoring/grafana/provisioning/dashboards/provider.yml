@@ -1,0 +1,11 @@
+apiVersion: 1
+
+providers:
+  - name: Vélo'v
+    orgId: 1
+    folder: TP6
+    type: file
+    disableDeletion: true
+    editable: false
+    options:
+      path: /var/lib/grafana/dashboards

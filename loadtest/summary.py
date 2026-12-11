@@ -1,100 +1,114 @@
-"""Résume les paliers d'un test de charge Locust : une ligne par palier, pour /v1/predict seul.
-
-    python loadtest/summary.py results/w1 [--slo-ms 200] [--markdown]
-
-Lit les fichiers u<N>_stats.csv écrits par loadtest/paliers.sh (ou par locust --csv results/w1/u<N>).
-Ne regarde que /v1/predict : la ligne "Aggregated" mélange /health, qui ne coûte rien,
-et embellit la latence.
-"""
-
 from __future__ import annotations
 
 import argparse
 import csv
+import json
 import re
-import sys
 from pathlib import Path
 
-ROUTE = "/v1/predict"
+
+def percentile(values: list[float], percentile_value: float) -> float:
+    ordered = sorted(values)
+    if not ordered:
+        return 0.0
+    index = (len(ordered) - 1) * percentile_value
+    lower = int(index)
+    upper = min(lower + 1, len(ordered) - 1)
+    fraction = index - lower
+    return ordered[lower] * (1 - fraction) + ordered[upper] * fraction
 
 
-def read_palier(path: Path) -> dict | None:
-    with path.open(newline="") as f:
-        for row in csv.DictReader(f):
-            if row["Name"] == ROUTE:
-                n = int(row["Request Count"])
-                fails = int(row["Failure Count"])
-                return {
-                    "requetes": n,
-                    "erreurs_pct": 100 * fails / n if n else 0.0,
-                    "debit": float(row["Requests/s"]),
-                    "p50": float(row["50%"]),
-                    "p95": float(row["95%"]),
-                    "p99": float(row["99%"]),
-                }
-    return None
+def users_from_path(path: Path) -> int:
+    match = re.search(r"(?:^|[\\/])(?:u|w)(\d+)(?:[-_.]|$)", str(path))
+    if match is None:
+        raise ValueError(f"Impossible d'identifier le palier dans {path}")
+    return int(match.group(1))
 
 
-def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("dossier", type=Path)
-    parser.add_argument("--slo-ms", type=float, default=200.0, help="SLO de latence au p95 (défaut 200 ms)")
-    parser.add_argument("--markdown", action="store_true", help="tableau Markdown, à coller dans le README")
+def jsonl_result(path: Path) -> tuple[int, float, list[float], float]:
+    rows = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line]
+    latencies = [float(row["latency_ms"]) for row in rows]
+    errors = sum(row["status"] != 200 for row in rows)
+    metadata_path = path.with_suffix(path.suffix + ".meta.json")
+    duration = (
+        float(json.loads(metadata_path.read_text(encoding="utf-8"))["elapsed_seconds"])
+        if metadata_path.exists()
+        else 0
+    )
+    throughput = len(rows) / duration if duration > 0 else 0.0
+    error_percent = 100 * errors / len(rows) if rows else 100.0
+    return len(rows), throughput, latencies, error_percent
+
+
+def locust_result(path: Path) -> tuple[int, float, list[float], float]:
+    with path.open(encoding="utf-8", newline="") as file:
+        rows = csv.DictReader(file)
+        row = next((item for item in rows if item.get("Name") == "/v1/predict"), None)
+    if row is None:
+        raise ValueError(f"Aucune ligne /v1/predict dans {path}")
+    requests = int(row["Request Count"])
+    errors = int(row["Failure Count"])
+    latencies = [float(row[column]) for column in ("50%", "95%", "99%")]
+    throughput = float(row["Requests/s"])
+    error_percent = 100 * errors / requests if requests else 100.0
+    return requests, throughput, latencies, error_percent
+
+
+def locust_json_result(path: Path) -> tuple[int, float, list[float], float]:
+    result = json.loads(path.read_text(encoding="utf-8"))
+    requests = int(result["requests"])
+    failures = int(result["failures"])
+    latencies = [float(result[key]) for key in ("p50_ms", "p95_ms", "p99_ms")]
+    throughput = float(result["requests_per_second"])
+    error_percent = 100 * failures / requests if requests else 100.0
+    return requests, throughput, latencies, error_percent
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("results", nargs="+")
+    parser.add_argument("--markdown", action="store_true", help="format the summary as a Markdown table")
+    parser.add_argument("--p95-slo-ms", type=float, default=200.0)
+    parser.add_argument("--error-slo-percent", type=float, default=1.0)
     args = parser.parse_args()
 
-    files = sorted(args.dossier.glob("u*_stats.csv"), key=lambda p: int(re.findall(r"\d+", p.stem)[0]))
-    if not files:
-        print(f"Aucun fichier u*_stats.csv dans {args.dossier}", file=sys.stderr)
-        return 1
-
-    rows = []
-    for path in files:
-        users = int(re.findall(r"\d+", path.stem)[0])
-        palier = read_palier(path)
-        if palier is None:
-            print(f"{path.name} : pas de ligne {ROUTE}, palier ignoré", file=sys.stderr)
-            continue
-        rows.append({"usagers": users, **palier})
-
-    head = ["usagers", "requêtes", "erreurs %", "débit req/s", "p50 ms", "p95 ms", "p99 ms", "SLO p95"]
-    lines = []
-    for r in rows:
-        slo = "ok" if r["p95"] <= args.slo_ms and r["erreurs_pct"] < 1 else "KO"
-        lines.append(
-            [
-                str(r["usagers"]),
-                str(r["requetes"]),
-                f"{r['erreurs_pct']:.1f}",
-                f"{r['debit']:.1f}",
-                f"{r['p50']:.0f}",
-                f"{r['p95']:.0f}",
-                f"{r['p99']:.0f}",
-                slo,
-            ]
+    print("| Users | Requests | Req/s | p50 ms | p95 ms | p99 ms | Errors % | SLO |")
+    print("|---:|---:|---:|---:|---:|---:|---:|:---:|")
+    inputs = []
+    for result in args.results:
+        path = Path(result)
+        if path.is_dir():
+            inputs.extend(file for file in path.glob("w*.jsonl") if re.fullmatch(r"w\d+\.jsonl", file.name))
+            inputs.extend(file for file in path.glob("u*_stats.csv") if re.fullmatch(r"u\d+_stats\.csv", file.name))
+            inputs.extend(
+                file
+                for file in path.glob("u*_summary.json")
+                if re.fullmatch(r"u\d+_summary\.json", file.name)
+            )
+        else:
+            inputs.append(path)
+    sorted_results = sorted(inputs, key=users_from_path)
+    for path in sorted_results:
+        if path.suffix.lower() == ".csv":
+            requests, throughput, values, error_percent = locust_result(path)
+            p50, p95, p99 = values
+        elif path.name.endswith("_summary.json"):
+            requests, throughput, values, error_percent = locust_json_result(path)
+            p50, p95, p99 = values
+        else:
+            requests, throughput, latencies, error_percent = jsonl_result(path)
+            p50 = percentile(latencies, 0.50)
+            p95 = percentile(latencies, 0.95)
+            p99 = percentile(latencies, 0.99)
+        ok = p95 < args.p95_slo_ms and error_percent < args.error_slo_percent
+        print(
+            f"| {users_from_path(path)} | {requests} | {throughput:.2f} | "
+            f"{p50:.1f} | {p95:.1f} | {p99:.1f} | {error_percent:.2f} | "
+            f"{'PASS' if ok else 'FAIL'} |"
         )
-    if args.markdown:
-        print("| " + " | ".join(head) + " |")
-        print("|" + "---|" * len(head))
-        for line in lines:
-            print("| " + " | ".join(line) + " |")
-    else:
-        widths = [max(len(h), *(len(line[i]) for line in lines)) for i, h in enumerate(head)]
-        print("  ".join(h.rjust(w) for h, w in zip(head, widths, strict=True)))
-        for line in lines:
-            print("  ".join(c.rjust(w) for c, w in zip(line, widths, strict=True)))
-
-    ok = [r for r in rows if r["p95"] <= args.slo_ms and r["erreurs_pct"] < 1]
-    if ok:
-        best = max(ok, key=lambda r: r["debit"])
-        print(f"\nCapacité sous le SLO (p95 <= {args.slo_ms:.0f} ms) : environ {best['debit']:.0f} req/s ", end="")
-        print(f"({best['usagers']} usagers). Le vrai plafond est entre ce palier et le suivant.")
-    else:
-        print(f"\nAucun palier ne tient le SLO (p95 <= {args.slo_ms:.0f} ms) : commencer plus bas.")
-    small = [r["usagers"] for r in rows if r["requetes"] < 10_000]
-    if small:
-        print(f"p99 peu fiable sous 10 000 requêtes : paliers {small}.")
-    return 0
+        if requests < 10_000:
+            print(f"Warning: p99 at {users_from_path(path)} users may be unreliable (< 10,000 requests).")
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    main()

@@ -173,6 +173,8 @@ def train(
             "from": ts.min().isoformat(),
             "to": ts.max().isoformat(),
         },
+        "data_path": str(data_path),
+        "data_sha256": data_fingerprint(raw),
         "artifact": {"file": MODEL_FILENAME, "sha256": sha256_of(model_path)},
         "runtime": {
             "python": platform.python_version(),

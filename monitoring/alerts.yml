@@ -1,0 +1,56 @@
+groups:
+  - name: velov-sli
+    interval: 30s
+    rules:
+      - record: velov:prediction_requests:rate5m
+        expr: sum(rate(http_requests_total{handler="/v1/predict", method="POST"}[5m]))
+      - record: velov:prediction_errors:ratio5m
+        expr: |
+          (
+            sum(rate(http_requests_total{handler="/v1/predict", method="POST", status=~"5.."}[5m]))
+            or vector(0)
+          )
+          /
+          clamp_min(sum(rate(http_requests_total{handler="/v1/predict", method="POST"}[5m])), 1e-9)
+      - record: velov:prediction_errors:ratio1h
+        expr: |
+          (
+            sum(rate(http_requests_total{handler="/v1/predict", method="POST", status=~"5.."}[1h]))
+            or vector(0)
+          )
+          /
+          clamp_min(sum(rate(http_requests_total{handler="/v1/predict", method="POST"}[1h])), 1e-9)
+      - record: velov:prediction_latency:p95_5m
+        expr: |
+          histogram_quantile(
+            0.95,
+            sum by (le) (rate(http_request_duration_seconds_bucket{handler="/v1/predict", method="POST"}[5m]))
+          )
+      - alert: VeloVApiDown
+        expr: up{job="velov-api"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "L'API Vélo'v n'est plus joignable par Prometheus"
+      - alert: VeloVPredictionErrorRateHigh
+        expr: velov:prediction_errors:ratio5m > 0.01
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Plus de 1 % de réponses HTTP 5xx sur les prédictions"
+      - alert: VeloVErrorBudgetBurnHigh
+        expr: velov:prediction_errors:ratio5m > 0.144 and velov:prediction_errors:ratio1h > 0.144
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Le budget d'erreurs Vélo'v brûle à plus de 14,4x le SLO"
+      - alert: VeloVPredictionLatencyHigh
+        expr: velov:prediction_latency:p95_5m > 0.2
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Le p95 des prédictions dépasse 200 ms"
