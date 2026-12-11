@@ -43,8 +43,7 @@
         "options": {
           "awslogs-group": "/velov/${B}",
           "awslogs-region": "${AWS_REGION}",
-          "awslogs-stream-prefix": "ecs",
-          "awslogs-create-group": "false"
+          "awslogs-stream-prefix": "ecs"
         }
       }
     }

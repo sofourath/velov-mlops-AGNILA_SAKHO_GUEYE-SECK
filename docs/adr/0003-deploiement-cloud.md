@@ -27,6 +27,9 @@ adresse publique de la salle. Le modèle est lu depuis S3 grâce au rôle de tâ
 
 - Une seule tâche est un point de panne; c'est acceptable pour le TP, avec une
   restauration mesurée par le redémarrage du service.
+- La mesure de 7 040 requêtes atteint 61.91 req/s, 0 % d'erreurs et un p95 de 230 ms.
+  Le SLO de 200 ms n'est pas atteint; Fargate reste retenu pour le pilote, mais une tâche
+  à 1 vCPU/2 Go doit être testée avant toute mise en production.
 - Une IP publique est nécessaire pour joindre le service depuis la salle. Le groupe de
   sécurité doit rester limité à `/32`.
 - Le rôle de tâche ne reçoit que `s3:GetObject` et `s3:ListBucket` sur le préfixe
