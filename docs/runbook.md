@@ -14,12 +14,12 @@ sudo ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub
 Depuis le poste Windows du même réseau, comparer cette empreinte avec celle présentée lors
 de la première connexion. Ne l'accepter qu'après comparaison; ne pas désactiver la vérification
 de clé d'hôte et ne pas partager la clé privée SSH. Si l'alias SSH local `groupe1` pointe vers
-`192.168.1.249`, utiliser `ssh -o StrictHostKeyChecking=ask groupe1` pour la première connexion,
-puis `ssh -o StrictHostKeyChecking=yes groupe1`. L'adresse `192.168.1.249` est privée et
+`192.168.1.237`, utiliser `ssh -o StrictHostKeyChecking=ask 192.168.1.237` pour la première
+connexion, puis `ssh -o StrictHostKeyChecking=yes 192.168.1.237`. L'adresse `192.168.1.237` est privée et
 ne peut être utilisée que depuis le LAN ou un VPN qui la route.
 
 Pour toute règle AWS autorisant SSH, utiliser uniquement l'adresse publique de sortie du réseau
-de travail en `/32`, obtenue auprès de l'administrateur réseau. Ne pas utiliser `192.168.1.249`
+de travail en `/32`, obtenue auprès de l'administrateur réseau. Ne pas utiliser `192.168.1.237`
 comme source et ne jamais ouvrir SSH à `0.0.0.0/0`. Avant de créer des ressources AWS, vérifier
 dans Budgets que les seuils 50 %, 80 % et 100 % notifient chacun les deux destinataires convenus.
 
@@ -199,6 +199,20 @@ Dans la définition ECS, configurer `MODEL_URI` avec le préfixe exact `models/v
 doit seulement pouvoir lire le préfixe de cette version. Après démarrage, vérifier `/ready`,
 `/v1/model` (la version doit être `N` et le chemin de données présent), puis faire une prédiction.
 Ne pas démarrer la tâche si ces vérifications échouent.
+
+Pour démarrer ou arrêter le service ECS :
+
+```bash
+source deploy/env.sh
+aws ecs update-service --cluster velov-$B --service api --desired-count 1
+aws ecs wait services-stable --cluster velov-$B --services api
+IP=$(./scripts/task_ip.sh)
+curl --fail "http://$IP:8000/ready"
+
+# Fin du TP7 : conserver la définition, arrêter les tâches.
+aws ecs update-service --cluster velov-$B --service api --desired-count 0
+aws ecs wait services-stable --cluster velov-$B --services api
+```
 
 ## 7. Incidents connus
 

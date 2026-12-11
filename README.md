@@ -262,8 +262,20 @@ optionnel ONNX sont dans [docs/extension.md](docs/extension.md).
 ## TP6 — exploitation locale
 
 La stack Nginx HTTPS, Prometheus, Grafana et le rejeu du holdout local TP5 sont décrits dans
-[docs/extension.md](docs/extension.md). La validation est locale; aucun déploiement sur la VM
-n'est revendiqué.
+[docs/extension.md](docs/extension.md). La VM `192.168.1.237` utilise l'override
+`compose.vm.yaml`, garde l'API derrière HTTPS et publie Grafana uniquement sous `/grafana/`.
+
+## TP7 — API AWS
+
+Le modèle champion est exporté depuis MLflow, stocké sous un préfixe versionné S3 et chargé
+par l'API avec `MODEL_URI=s3://<bucket>/models/vN`. Les gabarits ECS se trouvent sous
+[deploy/ecs/](deploy/ecs/) et les résultats de coût/performance dans
+[docs/couts.md](docs/couts.md). La décision d'architecture est documentée dans
+[docs/adr/0003-deploiement-cloud.md](docs/adr/0003-deploiement-cloud.md).
+
+Le service est déployé sur Fargate avec une tâche de 0.5 vCPU/1 Go et un groupe de sécurité
+limité à l'IP publique du poste. À la fin du TP7, le service est arrêté avec
+`desired-count=0`; ECR, S3, les journaux et la définition ECS restent disponibles pour le TP8.
 
 ## Usage de l'IA générative
 
@@ -271,10 +283,11 @@ Chaque activité indique son mode : **sans IA**, **IA déclarée** ou **IA impos
 En mode IA déclarée, ajoutez dans la description de vos commits ou de votre rendu :
 outil utilisé, ce que vous lui avez demandé, ce que vous avez vérifié ou corrigé.
 
-Déclaration TP5/TP6 pour cette révision : Copilot SDK a aidé à auditer le scénario Locust,
+Déclaration TP5/TP6/TP7 pour cette révision : Copilot SDK a aidé à auditer le scénario Locust,
 mesurer DistilBERT FP32/INT8, exporter et servir le modèle ONNX en option, instrumenter l'API et
-préparer le rejeu local. Les résultats ont été vérifiés avec les tests ciblés, Ruff, promtool et
-des appels de bout en bout; aucune validation sur la VM n'a été effectuée.
+préparer le rejeu. Il a aussi préparé les gabarits ECS, l'export du champion, le déploiement S3
+et la mesure Locust cloud. Les résultats ont été vérifiés avec les tests ciblés, Ruff, promtool,
+les appels de bout en bout sur la VM et AWS; les coûts restent des estimations avant facturation.
 
 ## Modèles analytiques dbt
 
